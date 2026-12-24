@@ -92,7 +92,7 @@ body {
 .tile .lb .st.bad { background: var(--fail-strong); }
 .tile .v { font-size: 26px; font-weight: 700; line-height: 1.1; color: var(--ink); }
 .tile .v small { font-size: 14px; font-weight: 600; color: var(--ink-2); margin-left: 2px; }
-.tile .meter { width: 100%; margin-top: 4px; }
+.tile .sub { font-size: 12.5px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 
 /* cards */
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); }
@@ -113,6 +113,7 @@ body {
 .chart svg { display: block; width: 100%; height: auto; overflow: visible; }
 .chart .narrow { display: none; }
 svg text { font-family: var(--font); fill: var(--ink-2); font-size: 12px; }
+svg .t-sm { font-size: 11px; }
 svg .t-ink { fill: var(--ink); font-weight: 600; }
 svg .t-fail { fill: var(--fail-ink); font-weight: 700; }
 svg .t-on { fill: var(--on-strong); font-weight: 700; }
@@ -163,7 +164,8 @@ svg .bar-err { fill: var(--st-5xx); }
 .run.pass .disc { background: var(--pass-strong); }
 .run.fail .disc { background: var(--fail-strong); }
 .run .file { font-family: var(--mono); font-weight: 700; }
-.arrow { font-size: 22px; color: var(--ink-2); }
+.arrow { font-size: 22px; color: var(--ink-2); line-height: 1; }
+.arrow .v { display: none; }
 
 .cmp { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .cmp th { text-align: left; font-size: 12px; color: var(--ink-2); font-weight: 600; padding: 0 10px 8px; border-bottom: 1px solid var(--line); }
@@ -186,11 +188,18 @@ svg .bar-err { fill: var(--st-5xx); }
 .div-bar i.better { background: var(--pass-strong); }
 .div-bar i.worse { background: var(--fail-strong); }
 .div-bar i.same { background: var(--none-strong); }
+.div-bar b.cap { position: absolute; top: -4px; bottom: -4px; width: 3px; border-radius: 1px; background: var(--ink); }
+.delta .mk { font-weight: 800; }
 .lim-cell { color: var(--ink-2); font-size: 12px; white-space: nowrap; }
 
+/* terminal output: what the CLI prints, not part of the HTML report */
+.term { border: 1px solid var(--line); border-radius: var(--r-tile); overflow: hidden; background: var(--surface-2); }
+.term-bar { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
+.term-bar span { width: 10px; height: 10px; border-radius: 50%; background: var(--track); }
+.term-bar b { margin-left: 8px; font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--ink-2); }
 pre.cli {
-  font-family: var(--mono); font-size: 12.5px; line-height: 1.6; background: var(--surface-2);
-  border-radius: var(--r-tile); padding: 16px; overflow-x: auto; color: var(--ink);
+  font-family: var(--mono); font-size: 12px; line-height: 1.6;
+  padding: 14px 16px; overflow-x: auto; color: var(--ink);
 }
 pre.cli .dim { color: var(--ink-2); }
 pre.cli .better { color: var(--pass-ink); font-weight: 700; }
@@ -227,5 +236,8 @@ pre.cli .worse { color: var(--fail-ink); font-weight: 700; }
 }
 @media (max-width: 640px) {
   .card { padding: 14px; }
-  pre.cli { font-size: 9.5px; padding: 10px; }
+  .runs { flex-direction: column; align-items: flex-start; gap: 6px; }
+  .arrow { padding-left: 18px; }
+  .arrow .h { display: none; }
+  .arrow .v { display: inline; }
 }
