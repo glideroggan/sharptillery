@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Compare runs</title>
+<style>
+<# STYLES #>
+</style>
+<script>
+// Dark follows the OS until the page has a data-theme of its own; set here, before the body is drawn.
+(function () {
+  const root = document.documentElement;
+  if (root.hasAttribute('data-theme')) return;
+  const dark = window.matchMedia('(prefers-color-scheme: dark)');
+  const follow = () => root.setAttribute('data-theme', dark.matches ? 'dark' : 'light');
+  follow();
+  dark.addEventListener('change', follow);
+})();
+</script>
+<script id="compare" type="application/json"><# PUT COMPARE HERE #></script>
+</head>
+<body>
+<main class="report">
+  <header class="hdr">
+    <h1>Compare runs</h1>
+    <span class="endpoint" id="endpoint"></span>
+    <div class="meta" id="meta"></div>
+  </header>
+  <section class="banner none" id="runs" aria-label="Runs"></section>
+  <section class="card"><div class="card-h"><h2>Change per metric</h2><span class="help" id="band"></span></div>
+    <table class="cmp">
+      <thead><tr><th>Metric</th><th class="num">a</th><th></th><th class="num">b</th><th>Change</th><th class="div-col"></th><th class="lim-col">Threshold in b</th></tr></thead>
+      <tbody id="metrics"></tbody>
+    </table>
+  </section>
+  <section class="card chart" id="p99"><div class="card-h"><h2>p99 over time, a and b</h2><ul class="legend" id="p99-legend"></ul></div></section>
+</main>
+<script>
+<# CHARTS JS #>
+</script>
+<script>
+(function () {
+  const data = readJson('compare');
+
+  // Two runs of different endpoints can be compared too; then the header names both, so the page does not
+  // pass b's endpoint off as a's.
+  const target = (side) => (side.method ? side.method + ' ' : '') + (side.endpoint || '');
+  document.getElementById('endpoint').textContent = target(data.a) === target(data.b)
+    ? target(data.b)
+    : 'a: ' + target(data.a) + ' · b: ' + target(data.b);
+  document.getElementById('meta').append(htmlEl('span', 'pill mono', 'sharptillery compare ' + data.a.file + ' ' + data.b.file));
+  document.getElementById('band').textContent = 'Under ' + data.sameBandPercent + '% counts as the same.';
+
+  // ---- the two runs, each with its own verdict, and the counts ----
+  const DISC = { pass: '✓', fail: '✕', none: '–' };
+  function runChip(side) {
+    const chip = htmlEl('span', 'run ' + side.verdict.state);
+    const when = [formatStart(side.startedAt, false), side.durationSeconds != null ? fmt.duration(side.durationSeconds) : '']
+      .filter((s) => s).join(' · ');
+    chip.append(htmlEl('span', 'disc', DISC[side.verdict.state]), htmlEl('span', 'file', side.file), htmlEl('span', null, when));
+    return chip;
+  }
+  const runs = htmlEl('div', 'runs');
+  const arrow = htmlEl('span', 'arrow');
+  arrow.append(htmlEl('span', 'h', '→'), htmlEl('span', 'v', '↓'));
+  runs.append(runChip(data.a), arrow, runChip(data.b));
+  const chips = htmlEl('ul', 'chips');
+  function countChip(cls, mark, text) {
+    const chip = htmlEl('li', 'chip ' + cls);
+    chip.append(htmlEl('span', 'ic', mark), htmlEl('span', 'nm', text));
+    chips.append(chip);
+  }
+  countChip('ok', '✓', data.better + ' better');
+  countChip('bad', '✕', data.worse + ' worse');
+  countChip('same', '≈', data.same + ' same');
+  if (data.changed > 0) countChip('same', 'Δ', data.changed + ' changed');
+  if (data.missing > 0) countChip('same', '–', data.missing + ' missing');
+  document.getElementById('runs').append(runs, chips);
+
+  // ---- the table: before → after, the signed change with its mark, a bar, and b's threshold ----
+  const VALUE = {
+    count: (v) => fmt.int(v),
+    rate: (v) => fmt.one(v),
+    ms: (v) => fmt.ms(v),
+    ratio: (v) => fmt.pct(v),
+    bytes: (v) => fmt.int(v) + ' B'
+  };
+  const MARK = { better: '✓', worse: '✕', same: '≈', changed: 'Δ', missing: '–' };
+  const value = (v, unit) => (v === null || v === undefined ? '—' : VALUE[unit](v));
+  function changeText(m) {
+    if (m.state === 'missing') return 'n/a';
+    if (m.percent === null || m.percent === undefined) return 'from 0';
+    return (m.percent < 0 ? '−' : '+') + Math.abs(m.percent).toFixed(1) + '%';
+  }
+  const body = document.getElementById('metrics');
+  for (const m of data.metrics) {
+    const tr = htmlEl('tr');
+    const cell = (cls, text) => { const td = htmlEl('td', cls, text); tr.append(td); return td; };
+    cell('m', m.label);
+    cell('num', value(m.a, m.unit));
+    cell('to', '→');
+    cell('num b', value(m.b, m.unit));
+    const delta = htmlEl('span', 'delta ' + m.state);
+    delta.append(htmlEl('span', 'mk', MARK[m.state]), document.createTextNode(changeText(m)));
+    cell(null).append(delta);
+
+    const bar = htmlEl('div', 'div-bar');
+    bar.setAttribute('aria-hidden', 'true');
+    if (m.state !== 'missing') {
+      // Half the bar is 100%; a larger change fills its half and gets a cap.
+      const pct = m.percent === null || m.percent === undefined ? (m.b > m.a ? 200 : -200) : m.percent;
+      const width = Math.max(Math.min(Math.abs(pct) / 2, 50), 0.8);
+      const fill = htmlEl('i', m.state);
+      fill.style.left = (pct >= 0 ? 50 : 50 - width).toFixed(1) + '%';
+      fill.style.width = width.toFixed(1) + '%';
+      bar.append(fill);
+      if (Math.abs(pct) > 100) {
+        const cap = htmlEl('b', 'cap');
+        cap.style.left = pct >= 0 ? 'calc(100% - 3px)' : '0';
+        cap.title = 'over 100%';
+        bar.append(cap);
+      }
+    }
+    cell('div-col').append(bar);
+
+    const c = m.thresholdInB;
+    cell('lim-col lim-cell' + (c && !c.met ? ' bad' : ''), c ? (c.met ? '✓ ' : '✕ ') + checkLimit(c) : '');
+    body.append(tr);
+  }
+
+  // ---- p99 of both runs over time ----
+  const p99Check = data.b.verdict.checks.find((c) => c.metric === 'p99') || null;
+  const legend = document.getElementById('p99-legend');
+  legend.append(legendItem('a', null, 'var(--s-a)'), legendItem('b', null, 'var(--s-b)'));
+  if (p99Check) legend.append(legendItem('p99 limit', null, 'var(--limit)', true));
+  drawCompareChart(document.getElementById('p99'), chartSeconds(data.a.series), chartSeconds(data.b.series), p99Check);
+})();
+</script>
+</body>
+</html>

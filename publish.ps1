@@ -1,19 +1,16 @@
 # Publish script for Sharptillery
 $ErrorActionPreference = "Stop"
 
-# Load NUGET_API_KEY from environment or .env file
-if (-not $env:NUGET_API_KEY) {
-    if (Test-Path ".env") {
-        Get-Content ".env" | ForEach-Object {
-            if ($_ -match "^NUGET_API_KEY=(.+)$") {
-                $env:NUGET_API_KEY = $matches[1]
-            }
-        }
-    }
+# The NuGet key lives outside the repo folder, so it can never be committed or packed:
+# first the NUGET_API_KEY environment variable, else a key file under the user profile.
+$keyFile = Join-Path $HOME ".config\sharptillery\nuget.key"
+$apiKey = [Environment]::GetEnvironmentVariable('NUGET_API_KEY')
+if (-not $apiKey -and (Test-Path -LiteralPath $keyFile -PathType Leaf)) {
+    $apiKey = [IO.File]::ReadAllText($keyFile).Trim()
 }
 
-if (-not $env:NUGET_API_KEY) {
-    Write-Error "Error: NUGET_API_KEY is not set. Set it in your shell or create a .env file with: NUGET_API_KEY=..."
+if (-not $apiKey) {
+    Write-Error "Error: no NuGet API key found. Set the NUGET_API_KEY environment variable, or put the key on one line in $keyFile"
     exit 1
 }
 
@@ -34,8 +31,10 @@ if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 # Push
 $nupkg = "src\SharpArtillery\nupkg\nyviken-sharptillery.$version.nupkg"
 Write-Host "Pushing $nupkg..." -ForegroundColor Cyan
-dotnet nuget push $nupkg --api-key $env:NUGET_API_KEY --source https://api.nuget.org/v3/index.json
+dotnet nuget push $nupkg --api-key $apiKey --source https://api.nuget.org/v3/index.json
 
 if ($LASTEXITCODE -eq 0) {
     Write-Host "Successfully published version $version!" -ForegroundColor Green
+} else {
+    exit $LASTEXITCODE
 }

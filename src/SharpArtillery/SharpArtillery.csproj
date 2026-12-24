@@ -38,7 +38,6 @@
 
   <ItemGroup>
     <PackageReference Include="System.CommandLine" Version="2.0.1" />
-    <PackageReference Include="Microsoft.AspNet.WebApi.Client" Version="6.0.0" />
     <PackageReference Include="microsoft.extensions.dependencyinjection" Version="10.0.1" />
     <PackageReference Include="microsoft.extensions.hosting" Version="10.0.1" />
     <PackageReference Include="Microsoft.Extensions.http" Version="10.0.1" />
@@ -55,9 +54,15 @@
     <EmbeddedResource Include="Reporting\Templates\reportTemplate.html">
       <Link>Reporting\Templates\reportTemplate.html</Link>
     </EmbeddedResource>
-    <!-- Chart.js 4.5.1 (MIT), the npm package's dist/chart.umd.min.js unchanged. -->
-    <EmbeddedResource Include="Reporting\Templates\chart.umd.min.js">
-      <Link>Reporting\Templates\chart.umd.min.js</Link>
+    <EmbeddedResource Include="Reporting\Templates\compareTemplate.html">
+      <Link>Reporting\Templates\compareTemplate.html</Link>
+    </EmbeddedResource>
+    <!-- Shared by the report and the compare page: the colour tokens and styles, and the inline SVG charts. -->
+    <EmbeddedResource Include="Reporting\Templates\report.css">
+      <Link>Reporting\Templates\report.css</Link>
+    </EmbeddedResource>
+    <EmbeddedResource Include="Reporting\Templates\charts.js">
+      <Link>Reporting\Templates\charts.js</Link>
     </EmbeddedResource>
   </ItemGroup>
 

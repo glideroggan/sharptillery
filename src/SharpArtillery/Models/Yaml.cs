@@ -99,6 +99,7 @@ internal sealed partial class YamlHelper
         {
             nameof(ConfigRoot) => "the top level",
             nameof(ConfigSettings) => "settings",
+            nameof(ConfigThresholds) => "settings.thresholds",
             nameof(Phase) => "a phase",
             nameof(Scenario) => "a scenario",
             nameof(FlowStep) => "a flow step",
@@ -124,6 +125,10 @@ internal sealed partial class YamlHelper
         {
             errors.Add($"YAML file '{path}': settings.report: Unsupported report type: '{report}'. Use html or csv.");
         }
+
+        // A threshold that cannot be read would leave the report without the verdict the file asked for.
+        foreach (var error in Reporting.Thresholds.Parse(root.Settings?.Thresholds).Errors)
+            errors.Add($"YAML file '{path}': {error}");
 
         // Every run sends its requests to settings.target, so a file without one cannot run.
         if (string.IsNullOrEmpty(root.Settings?.Target))
@@ -232,11 +237,35 @@ public class ConfigSettings
     /// Legacy: phases nested under settings (use top-level phases instead).
     /// </summary>
     public List<Phase>? Phases { get; set; }
-    
+
+    /// <summary>
+    /// The limits the report judges the whole run against; without them the report has no verdict.
+    /// </summary>
+    public ConfigThresholds? Thresholds { get; set; }
+
     /// <summary>
     /// Gets the effective timeout in seconds.
     /// </summary>
     public int? GetTimeout() => Timeout ?? RequestTimeoutSeconds;
+}
+
+/// <summary>
+/// <c>settings.thresholds</c> as written. The values stay text here, so a bad one is reported with the key
+/// and the value as typed (see <see cref="SharpArtillery.Reporting.Thresholds.Parse"/>).
+/// </summary>
+public class ConfigThresholds
+{
+    /// <summary>The run's p99 latency must be at most this many milliseconds ("250" or "250ms").</summary>
+    public string? P99 { get; set; }
+
+    /// <summary>The run's p90 latency must be at most this many milliseconds.</summary>
+    public string? P90 { get; set; }
+
+    /// <summary>The share of failed requests must be at most this percent ("1%").</summary>
+    public string? Errors { get; set; }
+
+    /// <summary>The run's average requests per second must be at least this.</summary>
+    public string? AvgRps { get; set; }
 }
 
 /// <summary>

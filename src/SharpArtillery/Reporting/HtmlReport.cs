@@ -19,50 +19,37 @@ internal static class HtmlReport
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     };
-    [RequiresUnreferencedCode("Calls System.Text.Json.JsonSerializer.Serialize<SharpArtillery.YamlConfig.Config>(SharpArtillery.YamlConfig.Config, System.Text.Json.JsonSerializerOptions?)")]
-    public static async Task CreateAsync(string outputPath, List<DataPoint> reportData, string url)
+    [RequiresUnreferencedCode("Serializes anonymous types with System.Text.Json.")]
+    public static Task CreateAsync(string outputPath, List<DataPoint> reportData, string url) =>
+        CreateAsync(outputPath, reportData, url, new RunInfo(DateTimeOffset.Now, null, []));
+
+    [RequiresUnreferencedCode("Serializes anonymous types with System.Text.Json.")]
+    public static async Task CreateAsync(string outputPath, List<DataPoint> reportData, string url, RunInfo info)
     {
-        // Sort by request timeline so bucketing is stable.
-        reportData.Sort((a, b) =>
-            a.RequestTimeLine < b.RequestTimeLine ? -1 :
-            a.RequestTimeLine == b.RequestTimeLine ? 0 : 1);
-
-        // get content from manifest
-        await using var stream =
-            ReportHelper.GetContentFromManifest(ReportHelper.ReportingTemplatesLocations[ReportingTemplates.Html]);
-        Debug.Assert(stream != null);
-
-        // stream is now the template, so make a new file
-        var dest = File.Create(outputPath);
-        await stream.CopyToAsync(dest);
-        await dest.FlushAsync();
-        dest.Close();
-
-        // add info to new file
-        var content = await File.ReadAllTextAsync(dest.Name);
-
-        // The chart library goes into the report itself, so a report opened offline still has its charts.
-        await using (var chartJs = ReportHelper.GetContentFromManifest(
-                         ReportHelper.ReportingTemplatesLocations[ReportingTemplates.ChartJs]))
-        {
-            Debug.Assert(chartJs != null);
-            using var reader = new StreamReader(chartJs);
-            content = content.Replace("<# CHART JS #>", await reader.ReadToEndAsync());
-        }
-
-        // add settings
-        // var settingsJson = JsonSerializer.Serialize(settings, Options);
-        // content = content.Replace("<# PUT SETTINGS HERE #>", settingsJson);
-
-        // prepare data for html
+        StatsUtils.SortByTimeline(reportData);
         var (seriesJson, summaryJson) = PrepareReportData(reportData, url);
-        content = content.Replace("<# PUT DATA HERE #>", seriesJson);
-        content = content.Replace("<# PUT SUMMARY HERE #>", summaryJson);
+        await WriteAsync(outputPath, seriesJson, summaryJson, info);
+    }
 
-        // write content back and we should be done
-        await using var reportFile = File.OpenWrite(dest.Name);
-        var byteArr = Encoding.UTF8.GetBytes(content);
-        await reportFile.WriteAsync(byteArr);
+    /// <summary>
+    /// Writes the report from the series and summary <see cref="PrepareReportData"/> made, with the run's
+    /// verdict against its thresholds. The page draws itself from the JSON blocks; the styles and the
+    /// chart code go into the file, so a report opened without a network is complete.
+    /// </summary>
+    [RequiresUnreferencedCode("Serializes anonymous types with System.Text.Json.")]
+    public static async Task WriteAsync(string outputPath, string seriesJson, string summaryJson, RunInfo info)
+    {
+        var summary = JsonSerializer.Deserialize<RunSummary>(summaryJson, RunFile.JsonOptions)!;
+        var series = JsonSerializer.Deserialize<List<RunSecond>>(seriesJson, RunFile.JsonOptions)!;
+        var verdict = Verdict.Judge(info.Thresholds, summary, series);
+        var runJson = JsonSerializer.Serialize(
+            new { info.StartedAt, info.Method, info.Thresholds, Verdict = verdict }, RunFile.JsonOptions);
+
+        var content = ReportHelper.Page(ReportingTemplates.Html)
+            .Replace("<# PUT DATA HERE #>", seriesJson)
+            .Replace("<# PUT SUMMARY HERE #>", summaryJson)
+            .Replace("<# PUT RUN HERE #>", runJson);
+        await File.WriteAllTextAsync(outputPath, content);
 
         Console.Out.WriteLine("Report saved");
     }
@@ -80,7 +67,18 @@ internal static class HtmlReport
         public int OkCount;
         public double OkLatencySum;
         public string? Phase;
+
+        // Where this second's OK latencies start in the by-second array, and how many are placed so far.
+        public int OkStart;
+        public int OkPlaced;
+        public double P50;
+        public double P90;
+        public double P99;
     }
+
+    /// <summary>The latency histogram's bin width; the last bin holds everything from 400 ms up.</summary>
+    internal const int HistogramBinMs = 10;
+    internal const int HistogramBins = 41;
 
     private sealed class PhaseStats(string name)
     {
@@ -139,7 +137,8 @@ internal static class HtmlReport
 
     /// <summary>
     /// The report's time series and summary, from one pass over the results and one sort of the
-    /// OK latencies. Every sum is taken in the order the earlier per-group LINQ version used
+    /// OK latencies, plus a second pass that groups the OK latencies by second for the per-second
+    /// percentiles. Every sum is taken in the order the earlier per-group LINQ version used
     /// (data order per second, ascending latency elsewhere), so the numbers are the same to the
     /// last digit.
     /// </summary>
@@ -238,14 +237,41 @@ internal static class HtmlReport
             }
         }
 
+        // Each second's OK latencies, side by side in one array (a second pass places them), then sorted
+        // per second for that second's percentiles.
+        var orderedBuckets = buckets.OrderBy(b => b.Key).Select(b => b.Value).ToList();
+        var offset = 0;
+        foreach (var bucket in orderedBuckets)
+        {
+            bucket.OkStart = offset;
+            offset += bucket.OkCount;
+        }
+        var bySecond = new double[okCount];
+        foreach (ref readonly var d in CollectionsMarshal.AsSpan(requestData))
+        {
+            if (d.IsError()) continue;
+            var bucket = buckets[(int)Math.Floor(d.RequestTimeLine.TotalSeconds)];
+            bySecond[bucket.OkStart + bucket.OkPlaced++] = d.ResponseTime.TotalMilliseconds;
+        }
+        foreach (var bucket in orderedBuckets)
+        {
+            Array.Sort(bySecond, bucket.OkStart, bucket.OkCount);
+            var second = new ReadOnlySpan<double>(bySecond, bucket.OkStart, bucket.OkCount);
+            bucket.P50 = StatsUtils.Percentile(second, 0.50);
+            bucket.P90 = StatsUtils.Percentile(second, 0.90);
+            bucket.P99 = StatsUtils.Percentile(second, 0.99);
+        }
+
         Array.Sort(okLatencies, okPhases, 0, okCount);
         var sortedLatencies = new ReadOnlySpan<double>(okLatencies, 0, okCount);
 
+        var histogram = new int[HistogramBins];
         var latencySum = 0d;
         for (var i = 0; i < okCount; i++)
         {
             var latencyMs = sortedLatencies[i];
             latencySum += latencyMs;
+            histogram[Math.Clamp((int)Math.Floor(latencyMs / HistogramBinMs), 0, HistogramBins - 1)]++;
             if (okPhases[i] < 0) continue;
 
             var phase = phases[okPhases[i]];
@@ -264,7 +290,10 @@ internal static class HtmlReport
                 MeanLatencyMs = b.Value.OkCount > 0 ? b.Value.OkLatencySum / b.Value.OkCount : 0d,
                 Rps = b.Value.Total,
                 ErrorRatio = b.Value.Total > 0 ? (double)b.Value.Errors / b.Value.Total : 0d,
-                Phase = b.Value.Phase ?? "default"
+                Phase = b.Value.Phase ?? "default",
+                P50LatencyMs = b.Value.P50,
+                P90LatencyMs = b.Value.P90,
+                P99LatencyMs = b.Value.P99
             })
             .ToList();
 
@@ -342,7 +371,8 @@ internal static class HtmlReport
             P90LatencyMs = StatsUtils.Percentile(sortedLatencies, 0.90),
             P95LatencyMs = StatsUtils.Percentile(sortedLatencies, 0.95),
             P99LatencyMs = StatsUtils.Percentile(sortedLatencies, 0.99),
-            PhaseBreakdown = phaseBreakdown
+            PhaseBreakdown = phaseBreakdown,
+            LatencyHistogram = new { BinMs = HistogramBinMs, Counts = histogram }
         };
 
         return (JsonSerializer.Serialize(series, Options), JsonSerializer.Serialize(summary, Options));

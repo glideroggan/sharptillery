@@ -1,0 +1,123 @@
+/* Verdict report tokens (mock f109, card 422).
+   One set of roles; light and dark are two value sets for the same names.
+   Dark applies with the OS setting, or with data-theme="dark" on <html>;
+   data-theme="light" keeps light on a dark OS. */
+
+:root {
+  color-scheme: light;
+
+  /* planes and ink */
+  --page: #f4f6f8;
+  --surface: #ffffff;
+  --surface-2: #f0f2f5;      /* tiles, chips */
+  --ink: #15191e;            /* values, titles */
+  --ink-2: #545c69;          /* labels, axis text */
+  --line: #dfe3e8;           /* card borders */
+  --grid: #eceef2;           /* chart grid */
+  --axis: #b9bfc8;           /* chart baseline */
+  --track: #dde1e7;          /* empty part of a meter */
+
+  /* verdict states */
+  --pass-bg: #e6f4e9;
+  --pass-ink: #0b5a1d;
+  --pass-strong: #18802f;    /* meter fill, icon disc; white text on it */
+  --fail-bg: #fcebeb;
+  --fail-ink: #971b1b;
+  --fail-strong: #c42b2b;
+  --none-bg: #eceef2;
+  --none-ink: #3a414c;
+  --none-strong: #6b7380;
+  --on-strong: #ffffff;      /* text/icons on a strong fill */
+
+  /* status codes (fixed status palette, always with a label) */
+  --st-2xx: #0aac23;
+  --st-4xx: #f2a600;
+  --st-5xx: #dc3c3d;
+  --st-timeout: #f18a59;
+
+  /* series: latency percentiles are ordered, so one hue light -> dark */
+  --s-p50: #338ced;
+  --s-p90: #1b64be;
+  --s-p99: #0e3d7e;
+  --s-bar: #257de0;          /* histogram, rps bars */
+  --s-a: #8a929e;            /* compare: run a (before) */
+  --s-b: #257de0;            /* compare: run b (after) */
+  --limit: var(--fail-strong);
+
+  /* type and shape */
+  --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", monospace;
+  --r-card: 14px;
+  --r-chip: 999px;
+  --r-tile: 10px;
+  --gap: 16px;
+  --pad: 20px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0c0e11;
+    --surface: #16191d;
+    --surface-2: #1f2329;
+    --ink: #eceef1;
+    --ink-2: #a5adb8;
+    --line: #2b3037;
+    --grid: #252a30;
+    --axis: #4a5059;
+    --track: #343a42;
+    --pass-bg: #10291a;
+    --pass-ink: #84e09a;
+    --pass-strong: #2fae4b;
+    --fail-bg: #351417;
+    --fail-ink: #ffa4a4;
+    --fail-strong: #ef5a5e;
+    --none-bg: #23272d;
+    --none-ink: #c8ced6;
+    --none-strong: #8a929e;
+    --on-strong: #0b0b0b;
+    --st-2xx: #0aac23;
+    --st-4xx: #fbb315;
+    --st-5xx: #eb6263;
+    --st-timeout: #f18a59;
+    --s-p50: #1b64be;
+    --s-p90: #519ced;
+    --s-p99: #cce3fd;
+    --s-bar: #338ced;
+    --s-a: #7d8591;
+    --s-b: #519ced;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0c0e11;
+  --surface: #16191d;
+  --surface-2: #1f2329;
+  --ink: #eceef1;
+  --ink-2: #a5adb8;
+  --line: #2b3037;
+  --grid: #252a30;
+  --axis: #4a5059;
+  --track: #343a42;
+  --pass-bg: #10291a;
+  --pass-ink: #84e09a;
+  --pass-strong: #2fae4b;
+  --fail-bg: #351417;
+  --fail-ink: #ffa4a4;
+  --fail-strong: #ef5a5e;
+  --none-bg: #23272d;
+  --none-ink: #c8ced6;
+  --none-strong: #8a929e;
+  --on-strong: #0b0b0b;
+  --st-2xx: #0aac23;
+  --st-4xx: #fbb315;
+  --st-5xx: #eb6263;
+  --st-timeout: #f18a59;
+  --s-p50: #1b64be;
+  --s-p90: #519ced;
+  --s-p99: #cce3fd;
+  --s-bar: #338ced;
+  --s-a: #7d8591;
+  --s-b: #519ced;
+}

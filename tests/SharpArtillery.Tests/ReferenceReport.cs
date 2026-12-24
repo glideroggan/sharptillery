@@ -9,6 +9,8 @@ namespace SharpArtillery.Tests;
 /// <summary>
 /// The HTML report's numbers as the LINQ version computed them before the one-pass rewrite
 /// (sharptillery#583 S5), kept verbatim so the new code can be compared with it on the same data.
+/// The fields the Verdict report added (per-second percentiles, the latency histogram; sharptillery
+/// f109) are computed here the same plain LINQ way, at the end of each object.
 /// </summary>
 internal static class ReferenceReport
 {
@@ -31,6 +33,7 @@ internal static class ReferenceReport
 
                 var phaseName = g.Select(d => d.PhaseName).FirstOrDefault(p => !string.IsNullOrWhiteSpace(p))
                                 ?? "default";
+                var sortedOk = okLatencies.OrderBy(l => l).ToList();
 
                 return new
                 {
@@ -38,7 +41,10 @@ internal static class ReferenceReport
                     MeanLatencyMs = meanLatency,
                     Rps = total,
                     ErrorRatio = total > 0 ? (double)errors / total : 0d,
-                    Phase = phaseName
+                    Phase = phaseName,
+                    P50LatencyMs = StatsUtils.Percentile(sortedOk, 0.50),
+                    P90LatencyMs = StatsUtils.Percentile(sortedOk, 0.90),
+                    P99LatencyMs = StatsUtils.Percentile(sortedOk, 0.99)
                 };
             });
 
@@ -188,7 +194,15 @@ internal static class ReferenceReport
             P90LatencyMs = StatsUtils.Percentile(okLatencies, 0.90),
             P95LatencyMs = StatsUtils.Percentile(okLatencies, 0.95),
             P99LatencyMs = StatsUtils.Percentile(okLatencies, 0.99),
-            PhaseBreakdown = phaseBreakdown
+            PhaseBreakdown = phaseBreakdown,
+            LatencyHistogram = new
+            {
+                BinMs = 10,
+                // 40 bins of 10 ms, then one for 400 ms and over.
+                Counts = Enumerable.Range(0, 41)
+                    .Select(bin => okLatencies.Count(l => Math.Clamp((int)Math.Floor(l / 10), 0, 40) == bin))
+                    .ToArray()
+            }
         };
 
         return JsonSerializer.Serialize(summary, Options);

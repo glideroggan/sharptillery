@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Linq;
 using System.Net.Http;
 using System.Threading;
@@ -35,6 +36,12 @@ public sealed class MainService
     {
         Settings? settings;
         var manager = new Manager(httpClientFactory, _loggerFactory);
+        var startedAt = DateTimeOffset.Now;
+
+        // The parser has already refused a file with a threshold it cannot read.
+        var (thresholds, thresholdErrors) = Thresholds.Parse(flags.YamlConfig?.Settings.Thresholds);
+        if (thresholdErrors.Count > 0)
+            throw new InvalidOperationException(string.Join(Environment.NewLine, thresholdErrors));
         
         // A CSV report is written row by row while the run reads its results. The file is opened here,
         // before the first request, so a path that cannot be written fails before anything is sent.
@@ -70,7 +77,7 @@ public sealed class MainService
                     : TimeSpan.FromSeconds(5);
                 
                 await RunFlowModeAsync(flowSteps, baseTarget, requestTimeout, phases, flags.ReportSettings,
-                    flowHandler, csv);
+                    flowHandler, csv, new RunInfo(startedAt, FlowMethod(flowSteps), thresholds));
             }
             else
             {
@@ -102,7 +109,8 @@ public sealed class MainService
                     manager.GlobalTimeTimer.Elapsed, cancelledAtPhaseEnd);
 
                 if (flags.ReportSettings.Enabled)
-                    await WriteReportAsync(flags.ReportSettings, manager.Results, endpoint);
+                    await WriteReportAsync(flags.ReportSettings, manager.Results, endpoint,
+                        new RunInfo(startedAt, method.ToUpperInvariant(), thresholds));
             }
         }
         else
@@ -114,7 +122,8 @@ public sealed class MainService
             await RunNonPhaseTest(manager, settings);
 
             if (flags.ReportSettings.Enabled)
-                await WriteReportAsync(flags.ReportSettings, manager.Results, target);
+                await WriteReportAsync(flags.ReportSettings, manager.Results, target,
+                    new RunInfo(startedAt, (settings.Method ?? "GET").ToUpperInvariant(), thresholds));
         }
 
         // Closing after the summary, so a CSV write that failed during the run is reported last.
@@ -196,8 +205,10 @@ public sealed class MainService
         List<Phase> phases,
         ReportSettings reportSettings,
         HttpMessageHandler? handler = null,
-        CsvReport? csv = null)
+        CsvReport? csv = null,
+        RunInfo? info = null)
     {
+        info ??= new RunInfo(DateTimeOffset.Now, FlowMethod(flowSteps), []);
         // csv, when given, is written row by row as results are drained; the caller closes it.
         Console.Out.WriteLine($"[Flow Mode] Detected {flowSteps.Count} flow steps - using per-VU flow execution");
         
@@ -273,7 +284,16 @@ public sealed class MainService
             cancelledAtPhaseEnd);
 
         if (reportSettings.Enabled)
-            await WriteReportAsync(reportSettings, allResults, baseTarget);
+            await WriteReportAsync(reportSettings, allResults, baseTarget, info);
+    }
+
+    /// <summary>
+    /// The method a flow's report shows: the one every request step uses, or none when the steps differ.
+    /// </summary>
+    private static string? FlowMethod(List<FlowStep> flowSteps)
+    {
+        var methods = flowSteps.Select(s => s.GetHttpRequest()?.Method).OfType<string>().Distinct().ToList();
+        return methods.Count == 1 ? methods[0] : null;
     }
 
     /// <summary>
@@ -395,10 +415,16 @@ public sealed class MainService
     }
 
 
-    // ReSharper disable once UnusedMember.Local
+    /// <summary>
+    /// Writes the HTML report, and for every report type the run file beside it (<c>name.json</c>), from one
+    /// computation of the series and summary.
+    /// </summary>
     private static async Task WriteReportAsync(ReportSettings reportSettings, List<DataPoint> responseData,
-        string endpoint)
+        string endpoint, RunInfo info)
     {
+        StatsUtils.SortByTimeline(responseData);
+        var (seriesJson, summaryJson) = HtmlReport.PrepareReportData(responseData, endpoint);
+
         switch (reportSettings.Extension)
         {
             // The CSV rows were written during the run, and the file is closed by Run.
@@ -406,11 +432,34 @@ public sealed class MainService
                 break;
             case ".html":
 #pragma warning disable IL2026
-                await HtmlReport.CreateAsync(reportSettings.Name + reportSettings.Extension, responseData, endpoint);
+                await HtmlReport.WriteAsync(reportSettings.Name + reportSettings.Extension, seriesJson, summaryJson,
+                    info);
 #pragma warning restore IL2026
                 break;
             default:
                 throw new NotImplementedException();
+        }
+
+        // The run file is extra to the report the user asked for, so a failure to write it is reported
+        // and the run still ends normally.
+        var runFile = RunFile.PathFor(reportSettings.Name);
+        // name.json may be someone's own file (-o appsettings next to appsettings.json); only an earlier run
+        // file is replaced.
+        if (File.Exists(runFile) && RunFile.Read(runFile).Error != null)
+        {
+            await Console.Error.WriteLineAsync(
+                $"Run file '{runFile}' not written: a file that is not a Sharptillery run file is already there");
+            return;
+        }
+
+        try
+        {
+            await RunFile.WriteAsync(runFile, info, seriesJson, summaryJson);
+            Console.Out.WriteLine($"Run file saved: {runFile}");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            await Console.Error.WriteLineAsync($"Run file '{runFile}' could not be written: {e.Message}");
         }
     }
 }

@@ -38,8 +38,10 @@ public partial class HtmlReportTemplateTests
         Assert.DoesNotContain("google.charts", template, StringComparison.Ordinal);
     }
 
+    // The Verdict report (sharptillery f109) draws its charts as inline SVG from the report's own data,
+    // so it needs no chart library at all.
     [Fact]
-    public async Task A_written_report_carries_chart_js_and_loads_nothing_from_outside()
+    public async Task A_written_report_draws_its_charts_inline_and_loads_nothing_from_outside()
     {
         var path = Path.Combine(Path.GetTempPath(), $"sharptillery-report-{Guid.NewGuid():N}.html");
         var data = new List<DataPoint>
@@ -55,8 +57,8 @@ public partial class HtmlReportTemplateTests
             await HtmlReport.CreateAsync(path, data, "http://stub.test/x");
             var report = await File.ReadAllTextAsync(path);
 
-            Assert.Contains("Chart.js v4", report, StringComparison.Ordinal);
-            Assert.Contains("Released under the MIT License", report, StringComparison.Ordinal);
+            Assert.Contains("http://www.w3.org/2000/svg", report, StringComparison.Ordinal);
+            Assert.DoesNotContain("new Chart(", report, StringComparison.Ordinal);
             Assert.DoesNotContain("<#", report, StringComparison.Ordinal);
             Assert.DoesNotMatch(ExternalLoad(), report);
         }

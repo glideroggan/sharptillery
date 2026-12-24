@@ -166,7 +166,31 @@ internal static class CommandLineParser
             await mainService.Run(config);
         });
 
+        rootCommand.Subcommands.Add(BuildCompareCommand());
+
         return rootCommand;
+    }
+
+    /// <summary>
+    /// <c>compare a.json b.json [-o name]</c>: the change per metric between two runs' run files (the
+    /// <c>name.json</c> every run with <c>-o</c> saves beside its report).
+    /// </summary>
+    private static Command BuildCompareCommand()
+    {
+        var before = new Argument<string>("a") { Description = "Run file of the run before (name.json)" };
+        var after = new Argument<string>("b") { Description = "Run file of the run after" };
+        var output = new Option<string?>("--output", "-o")
+        {
+            Description = "Also write the compare page as <name>.html"
+        };
+
+        var compare = new Command("compare", "Show the change per metric between two runs");
+        compare.Arguments.Add(before);
+        compare.Arguments.Add(after);
+        compare.Options.Add(output);
+        compare.SetAction(parseResult => Reporting.RunComparison.Run(
+            parseResult.GetValue(before)!, parseResult.GetValue(after)!, parseResult.GetValue(output)));
+        return compare;
     }
 
     private static void AddValidators(
